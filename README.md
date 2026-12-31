@@ -212,7 +212,6 @@ default_window_hours: 0.5
 default_trail_secs: 120
 image_url: /local/images/floorplan_cropped.png
 floorplan_url: /local/rmm-replay/floorplan.json
-history_url: /local/rmm-replay/history_24h.json
 ```
 
 #### Fullscreen Panel View
@@ -237,6 +236,7 @@ views:
 The project includes `src/standalone/index.html`, allowing you to run the replay viewer in a browser tab, kiosk, or wall tablet without the Home Assistant sidebar:
 
 - Open `http://<YOUR_HA_IP>:8123/local/rmm-replay/index.html`
+- This page reads the history file, not the websocket, so it can be up to 10 minutes behind the card.
 - Supports URL query parameters:
   - `?win=1`: Sets 1-hour window
   - `?trail=600`: Sets 10-minute breadcrumb trail
@@ -255,7 +255,7 @@ The project includes `src/standalone/index.html`, allowing you to run the replay
 | `default_trail_secs` | `number` | `120` | Default breadcrumb trail length in seconds (`30`, `120`, `600`, `1800`, or `172800` for Full). |
 | `image_url` | `string` | `"/local/images/floorplan_cropped.png"` | Path to your background 2D or 3D floorplan image. |
 | `floorplan_url` | `string` | `"/local/rmm-replay/floorplan.json"` | Path to floorplan geometry and lights metadata. |
-| `history_url` | `string` | `"/local/rmm-replay/history_24h.json"` | Path to HTTP-cached history JSON file. |
+| `history_url` | `string` | *unset* | Leave unset: the card then reads live history over the websocket. Set it only to read a history JSON file instead, which the recorder rewrites every 10 minutes. |
 
 ---
 

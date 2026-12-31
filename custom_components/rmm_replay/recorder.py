@@ -26,6 +26,11 @@ MOVE_THRESHOLD_PCT = 0.16      # ~1.3 cm on floorplan
 RAW_THRESHOLD_PCT = 0.35       # Raw LD2450 target movement threshold
 HEARTBEAT_OCCUPIED = 15.0      # Keyframe every 15s when occupied & still
 HEARTBEAT_EMPTY = 60.0         # Keyframe every 60s when empty
+# Disk writes, kept low because many HA boxes run from an SD card or USB stick.
+# The card reads history from memory over the websocket, so none of these delay it.
+FLUSH_EVERY = 60.0             # Append new frames to the log (a crash loses up to this much)
+EXPORT_EVERY = 600.0           # Rewrite the several-MB www JSON, only a fallback for the card
+COMPACT_EVERY = 6 * 3600.0     # Rewrite the whole log without expired frames
 STALE_AFTER = 600.0            # Warn when RMM has sent nothing for 10 minutes
 STALE_NOTIFICATION_ID = 'rmm_replay_stale'
 
@@ -126,6 +131,8 @@ class RMMHistoryRecorder:
         self._last_sample_ts = 0.0
         self._last_frame = None
         self._last_compact_ts = time.time()
+        self._last_flush_ts = 0.0
+        self._last_export_ts = 0.0
         self._exact_start_ts = None
         self._flushing = False
         self._started_ts = time.time()
@@ -391,19 +398,21 @@ class RMMHistoryRecorder:
 
     async def _async_periodic_flush(self, _now=None):
         self._check_stale()
-        if self._flushing or not self._pending_lines:
+        now = time.time()
+        if self._flushing or not self._pending_lines or now - self._last_flush_ts < FLUSH_EVERY:
             return
         self._flushing = True
         try:
+            self._last_flush_ts = now
             lines = list(self._pending_lines)
             self._pending_lines.clear()
-            now = time.time()
-            need_compact = (now - self._last_compact_ts) > 900
-            payload = self._build_payload(hours=48.0)
-            if need_compact:
+            payload = None
+            if now - self._last_export_ts >= EXPORT_EVERY:
+                self._last_export_ts = now
+                payload = self._build_payload(hours=48.0)
+            if now - self._last_compact_ts >= COMPACT_EVERY:
                 self._last_compact_ts = now
-                all_frames = list(self.frames)
-                await self.hass.async_add_executor_job(self._compact_and_export, all_frames, payload)
+                await self.hass.async_add_executor_job(self._compact_and_export, list(self.frames), payload)
             else:
                 await self.hass.async_add_executor_job(self._flush_and_export, lines, payload)
         finally:
@@ -428,11 +437,12 @@ class RMMHistoryRecorder:
         except Exception as e:
             _LOGGER.error('RMM History Recorder www export error: %s', e)
 
-    def _flush_and_export(self, lines: list[str], payload: dict):
+    def _flush_and_export(self, lines: list[str], payload: dict | None):
         self._flush_to_disk(lines, False)
-        self._export_www(payload)
+        if payload is not None:
+            self._export_www(payload)
 
-    def _compact_and_export(self, all_frames: list[dict], payload: dict):
+    def _compact_and_export(self, all_frames: list[dict], payload: dict | None):
         try:
             tmp_path = self.storage_path + '.tmp'
             with open(tmp_path, 'w', encoding='utf-8') as f:
@@ -441,7 +451,8 @@ class RMMHistoryRecorder:
             os.replace(tmp_path, self.storage_path)
         except Exception as e:
             _LOGGER.error('RMM History Recorder compact error: %s', e)
-        self._export_www(payload)
+        if payload is not None:
+            self._export_www(payload)
 
     @callback
     def handle_ws_history(self, connection: websocket_api.ActiveConnection, msg: dict):

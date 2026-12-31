@@ -12,4 +12,3 @@ views:
         default_trail_secs: 120
         image_url: /local/images/floorplan_cropped.png
         floorplan_url: /local/rmm-replay/floorplan.json
-        history_url: /local/rmm-replay/history_24h.json
